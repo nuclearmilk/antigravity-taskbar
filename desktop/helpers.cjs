@@ -195,36 +195,116 @@ function parseRegThemeOutput(output) {
   return null;
 }
 
-function loadSettings(dataDir = getRuntimeDataDir(), env = process.env) {
-  const settings = {
-    align: 'center',
-    offsetX: 0,
-    width: 600,
-    visibleOnFullScreen: false
+const DEFAULT_SETTINGS = Object.freeze({
+  align: 'center',
+  offsetX: 0,
+  offsetY: 0,
+  width: 600,
+  visibleOnFullScreen: false,
+  textAlign: 'center',
+  titleFontSize: 12.5,
+  detailFontSize: 11,
+  fontWeight: 600,
+  showDetail: true,
+  themeMode: 'auto',
+  titleColor: '',
+  detailColor: '',
+  badgeColorWorking: '#0284c7',
+  badgeColorCompleted: '#16a34a',
+  badgeColorWaiting: '#ea580c',
+  badgeColorError: '#dc2626',
+  opacity: 1
+});
+
+function clampNum(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function normalizeHexColor(val, fallback = '') {
+  if (typeof val !== 'string') return fallback;
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    const r = trimmed[1];
+    const g = trimmed[2];
+    const b = trimmed[3];
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return fallback;
+}
+
+function normalizeSettings(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const align =
+    src.align === 'left' || src.align === 'center' || src.align === 'right'
+      ? src.align
+      : DEFAULT_SETTINGS.align;
+  const textAlign =
+    src.textAlign === 'left' || src.textAlign === 'center' || src.textAlign === 'right'
+      ? src.textAlign
+      : DEFAULT_SETTINGS.textAlign;
+  const themeMode =
+    src.themeMode === 'auto' || src.themeMode === 'light' || src.themeMode === 'dark'
+      ? src.themeMode
+      : DEFAULT_SETTINGS.themeMode;
+  const rawWeight = Number(src.fontWeight);
+  const fontWeight = [400, 500, 600, 700].includes(rawWeight)
+    ? rawWeight
+    : DEFAULT_SETTINGS.fontWeight;
+
+  return {
+    align,
+    offsetX: Math.round(clampNum(src.offsetX, -1200, 1200, DEFAULT_SETTINGS.offsetX)),
+    offsetY: Math.round(clampNum(src.offsetY, -40, 40, DEFAULT_SETTINGS.offsetY)),
+    width: Math.round(clampNum(src.width, 160, 1600, DEFAULT_SETTINGS.width)),
+    visibleOnFullScreen:
+      typeof src.visibleOnFullScreen === 'boolean'
+        ? src.visibleOnFullScreen
+        : DEFAULT_SETTINGS.visibleOnFullScreen,
+    textAlign,
+    titleFontSize: Math.round(clampNum(src.titleFontSize, 10, 24, DEFAULT_SETTINGS.titleFontSize) * 2) / 2,
+    detailFontSize: Math.round(clampNum(src.detailFontSize, 9, 20, DEFAULT_SETTINGS.detailFontSize) * 2) / 2,
+    fontWeight,
+    showDetail:
+      typeof src.showDetail === 'boolean' ? src.showDetail : DEFAULT_SETTINGS.showDetail,
+    themeMode,
+    titleColor: normalizeHexColor(src.titleColor, DEFAULT_SETTINGS.titleColor),
+    detailColor: normalizeHexColor(src.detailColor, DEFAULT_SETTINGS.detailColor),
+    badgeColorWorking:
+      normalizeHexColor(src.badgeColorWorking, DEFAULT_SETTINGS.badgeColorWorking) ||
+      DEFAULT_SETTINGS.badgeColorWorking,
+    badgeColorCompleted:
+      normalizeHexColor(src.badgeColorCompleted, DEFAULT_SETTINGS.badgeColorCompleted) ||
+      DEFAULT_SETTINGS.badgeColorCompleted,
+    badgeColorWaiting:
+      normalizeHexColor(src.badgeColorWaiting, DEFAULT_SETTINGS.badgeColorWaiting) ||
+      DEFAULT_SETTINGS.badgeColorWaiting,
+    badgeColorError:
+      normalizeHexColor(src.badgeColorError, DEFAULT_SETTINGS.badgeColorError) ||
+      DEFAULT_SETTINGS.badgeColorError,
+    opacity: Math.round(clampNum(src.opacity, 0.2, 1, DEFAULT_SETTINGS.opacity) * 100) / 100
   };
+}
+
+function loadSettings(dataDir = getRuntimeDataDir(), env = process.env) {
+  let fileParsed = {};
 
   try {
     const filePath = path.join(dataDir, 'settings.json');
     if (fs.existsSync(filePath)) {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
       if (parsed && typeof parsed === 'object') {
-        if (parsed.align === 'left' || parsed.align === 'center' || parsed.align === 'right') {
-          settings.align = parsed.align;
-        }
-        if (typeof parsed.offsetX === 'number' && Number.isFinite(parsed.offsetX)) {
-          settings.offsetX = parsed.offsetX;
-        }
-        if (typeof parsed.width === 'number' && Number.isFinite(parsed.width)) {
-          settings.width = parsed.width;
-        }
-        if (typeof parsed.visibleOnFullScreen === 'boolean') {
-          settings.visibleOnFullScreen = parsed.visibleOnFullScreen;
-        }
+        fileParsed = parsed;
       }
     }
   } catch {
     // ignore malformed settings.json
   }
+
+  const settings = normalizeSettings(fileParsed);
 
   if (
     env.ANTIGRAVITY_TASKBAR_ALIGN === 'left' ||
@@ -235,17 +315,27 @@ function loadSettings(dataDir = getRuntimeDataDir(), env = process.env) {
   }
   if (env.ANTIGRAVITY_TASKBAR_OFFSET_X !== undefined) {
     const v = Number(env.ANTIGRAVITY_TASKBAR_OFFSET_X);
-    if (Number.isFinite(v)) settings.offsetX = v;
+    if (Number.isFinite(v)) settings.offsetX = Math.round(clampNum(v, -1200, 1200, settings.offsetX));
   }
   if (env.ANTIGRAVITY_TASKBAR_WIDTH !== undefined) {
     const v = Number(env.ANTIGRAVITY_TASKBAR_WIDTH);
-    if (Number.isFinite(v)) settings.width = v;
+    if (Number.isFinite(v)) settings.width = Math.round(clampNum(v, 160, 1600, settings.width));
   }
   if (env.ANTIGRAVITY_TASKBAR_FULLSCREEN !== undefined) {
     settings.visibleOnFullScreen = env.ANTIGRAVITY_TASKBAR_FULLSCREEN === 'true' || env.ANTIGRAVITY_TASKBAR_FULLSCREEN === '1';
   }
 
   return settings;
+}
+
+function saveSettings(nextSettings, dataDir = getRuntimeDataDir()) {
+  const normalized = normalizeSettings(nextSettings);
+  fs.mkdirSync(dataDir, { recursive: true });
+  const targetPath = path.join(dataDir, 'settings.json');
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(normalized, null, 2) + '\n', 'utf-8');
+  fs.renameSync(tmpPath, targetPath);
+  return normalized;
 }
 
 function computeWindowBounds(display, settings = {}) {
@@ -278,6 +368,7 @@ function computeWindowBounds(display, settings = {}) {
   const requestedWidth = Number(settings.width);
   const winWidth = Math.min(dw, Math.max(160, Number.isFinite(requestedWidth) ? requestedWidth : 600));
   const offsetX = Number.isFinite(Number(settings.offsetX)) ? Number(settings.offsetX) : 0;
+  const offsetY = Number.isFinite(Number(settings.offsetY)) ? Number(settings.offsetY) : 0;
 
   let x;
   if (settings.align === 'left') {
@@ -289,7 +380,7 @@ function computeWindowBounds(display, settings = {}) {
   }
 
   x = Math.round(Math.max(dx, Math.min(dx + dw - winWidth, x)));
-  y = Math.round(y);
+  y = Math.round(y + offsetY);
 
   return {
     x,
@@ -313,6 +404,9 @@ function formatHwnd(buf) {
 
 module.exports = {
   MAX_LOG_BYTES,
+  DEFAULT_SETTINGS,
+  normalizeHexColor,
+  normalizeSettings,
   applyCliEnvOverrides,
   getRuntimeDataDir,
   getPipePath,
@@ -321,6 +415,7 @@ module.exports = {
   parseWmicProcesses,
   parseRegThemeOutput,
   loadSettings,
+  saveSettings,
   computeWindowBounds,
   formatHwnd
 };

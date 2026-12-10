@@ -18,6 +18,7 @@ const {
   computeWindowBounds,
   formatHwnd
 } = require('./helpers.cjs');
+const { createSettingsBridge } = require('./settings-bridge.cjs');
 
 applyCliEnvOverrides(process.argv, process.env);
 
@@ -45,6 +46,8 @@ let pipeServer = null;
 let livenessTimer = null;
 let retryTimer = null;
 let topmostTimer = null;
+let settingsBridge = null;
+let currentSettings = null;
 let isShuttingDown = false;
 let lastActivityAt = Date.now();
 let currentTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
@@ -128,6 +131,12 @@ function gracefulShutdown(reason = 'normal') {
   if (topmostTimer) {
     clearInterval(topmostTimer);
     topmostTimer = null;
+  }
+  if (settingsBridge) {
+    try {
+      settingsBridge.stop();
+    } catch {}
+    settingsBridge = null;
   }
 
   if (coreInstance) {
@@ -456,11 +465,11 @@ async function startCoreWatcher() {
 function createWindow() {
   log('createWindow called');
   try {
-    const settings = loadSettings(getRuntimeDataDir());
+    currentSettings = loadSettings(getRuntimeDataDir());
     const updateWindowBounds = () => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       const primaryDisplay = screen.getPrimaryDisplay();
-      const bounds = computeWindowBounds(primaryDisplay, settings);
+      const bounds = computeWindowBounds(primaryDisplay, currentSettings);
       mainWindow.setBounds({
         x: bounds.x,
         y: bounds.y,
@@ -475,10 +484,10 @@ function createWindow() {
     };
 
     const primaryDisplay = screen.getPrimaryDisplay();
-    const initialBounds = computeWindowBounds(primaryDisplay, settings);
+    const initialBounds = computeWindowBounds(primaryDisplay, currentSettings);
 
     log(
-      `initial geometry: x=${initialBounds.x}, y=${initialBounds.y}, w=${initialBounds.width}, h=${initialBounds.height}, align=${settings.align}, visibleOnFullScreen=${settings.visibleOnFullScreen}`
+      `initial geometry: x=${initialBounds.x}, y=${initialBounds.y}, w=${initialBounds.width}, h=${initialBounds.height}, align=${currentSettings.align}, visibleOnFullScreen=${currentSettings.visibleOnFullScreen}`
     );
 
     mainWindow = new BrowserWindow({
@@ -507,7 +516,7 @@ function createWindow() {
     mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
     if (process.platform === 'darwin') {
       mainWindow.setVisibleOnAllWorkspaces(true, {
-        visibleOnFullScreen: Boolean(settings.visibleOnFullScreen)
+        visibleOnFullScreen: Boolean(currentSettings.visibleOnFullScreen)
       });
     }
 
@@ -521,7 +530,7 @@ function createWindow() {
       mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
       if (process.platform === 'darwin') {
         mainWindow.setVisibleOnAllWorkspaces(true, {
-          visibleOnFullScreen: Boolean(settings.visibleOnFullScreen)
+          visibleOnFullScreen: Boolean(currentSettings.visibleOnFullScreen)
         });
       }
       mainWindow.setSkipTaskbar(true);
@@ -534,6 +543,9 @@ function createWindow() {
       log('did-finish-load event');
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('taskbar:theme', currentTheme);
+        if (currentSettings) {
+          mainWindow.webContents.send('taskbar:settings', currentSettings);
+        }
         if (lastStatusData) {
           mainWindow.webContents.send('taskbar:status', lastStatusData);
         }
@@ -563,6 +575,19 @@ function createWindow() {
     }, 800);
 
     startPipeServer();
+    settingsBridge = createSettingsBridge({
+      getSettings: () => currentSettings || loadSettings(getRuntimeDataDir()),
+      onSettingsChange: (next) => {
+        currentSettings = next;
+        updateWindowBounds();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('taskbar:settings', currentSettings);
+        }
+      },
+      dataDir: getRuntimeDataDir(),
+      log
+    });
+    settingsBridge.start();
     void refreshTheme();
     void startCoreWatcher();
     void startHostLifecycleWatcher();

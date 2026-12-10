@@ -20,65 +20,83 @@
       pointer-events: none;
     }
 
+    :root {
+      --tb-title-size: 12.5px;
+      --tb-title-line-height: 19px;
+      --tb-title-weight: 600;
+      --tb-detail-size: 11px;
+      --tb-detail-line-height: 16px;
+      --tb-text-align: center;
+      --tb-align-items: center;
+      --tb-opacity: 1;
+      --tb-badge-working: #0284c7;
+      --tb-badge-completed: #16a34a;
+      --tb-badge-waiting: #ea580c;
+      --tb-badge-error: #dc2626;
+    }
+
     #container {
       width: 100%;
       height: 100%;
       display: flex;
       flex-direction: column;
       justify-content: center;
-      align-items: center;
+      align-items: var(--tb-align-items);
       padding: 0 10px;
       font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
-      text-align: center;
+      text-align: var(--tb-text-align);
       background: transparent;
+      opacity: var(--tb-opacity);
+      transition: opacity 0.15s ease;
     }
 
     .line1 {
-      font-size: 12.5px;
-      font-weight: 600;
-      line-height: 19px;
-      height: 19px;
+      font-size: var(--tb-title-size);
+      font-weight: var(--tb-title-weight);
+      line-height: var(--tb-title-line-height);
+      height: var(--tb-title-line-height);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
       max-width: 100%;
-      color: rgba(22, 22, 25, 0.96);
+      color: var(--tb-title-color, rgba(22, 22, 25, 0.96));
       text-shadow: 0 0 4px rgba(255, 255, 255, 0.95);
-      text-align: center;
+      text-align: var(--tb-text-align);
     }
 
     .line2 {
-      font-size: 11px;
+      font-size: var(--tb-detail-size);
       font-weight: 400;
-      line-height: 16px;
-      height: 16px;
+      line-height: var(--tb-detail-line-height);
+      height: var(--tb-detail-line-height);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
       max-width: 100%;
-      color: rgba(65, 65, 72, 0.85);
+      color: var(--tb-detail-color, rgba(65, 65, 72, 0.85));
       text-shadow: 0 0 3px rgba(255, 255, 255, 0.95);
+      text-align: var(--tb-text-align);
     }
 
     /* 深色任务栏主题：优先跟随 Windows SystemUsesLightTheme，未设置时回退到 prefers-color-scheme */
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) .line1 {
-        color: rgba(245, 245, 248, 0.98);
+        color: var(--tb-title-color, rgba(245, 245, 248, 0.98));
         text-shadow: 0 0 5px rgba(0, 0, 0, 0.8);
       }
       :root:not([data-theme="light"]) .line2 {
-        color: rgba(175, 175, 185, 0.88);
+        color: var(--tb-detail-color, rgba(175, 175, 185, 0.88));
         text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
       }
     }
 
     :root[data-theme="dark"] .line1 {
-      color: rgba(245, 245, 248, 0.98);
+      color: var(--tb-title-color, rgba(245, 245, 248, 0.98));
       text-shadow: 0 0 5px rgba(0, 0, 0, 0.8);
     }
 
     :root[data-theme="dark"] .line2 {
-      color: rgba(175, 175, 185, 0.88);
+      color: var(--tb-detail-color, rgba(175, 175, 185, 0.88));
       text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
     }
 
@@ -92,21 +110,21 @@
     }
 
     .badge-working {
-      color: #0284c7;
+      color: var(--tb-badge-working);
       animation: breath 1.8s infinite ease-in-out;
     }
 
     .badge-completed {
-      color: #16a34a;
+      color: var(--tb-badge-completed);
     }
 
     .badge-waiting {
-      color: #ea580c;
+      color: var(--tb-badge-waiting);
       animation: breath 1.2s infinite ease-in-out;
     }
 
     .badge-error {
-      color: #dc2626;
+      color: var(--tb-badge-error);
     }
 
     @keyframes breath {
@@ -140,6 +158,8 @@
     const titleText = document.getElementById('titleText');
 
     let lastCompletedTimer = null;
+    let systemTheme = null;
+    let currentSettings = null;
 
     function triggerFade() {
       line1.classList.remove('fade-update');
@@ -149,12 +169,62 @@
       line2.classList.add('fade-update');
     }
 
-    function applyTheme(theme) {
-      if (theme === 'dark' || theme === 'light') {
-        document.documentElement.setAttribute('data-theme', theme);
+    function syncEffectiveTheme() {
+      const mode = currentSettings && currentSettings.themeMode;
+      const effective = mode === 'dark' || mode === 'light' ? mode : systemTheme;
+      if (effective === 'dark' || effective === 'light') {
+        document.documentElement.setAttribute('data-theme', effective);
       } else {
         document.documentElement.removeAttribute('data-theme');
       }
+    }
+
+    function applyTheme(theme) {
+      systemTheme = theme === 'dark' || theme === 'light' ? theme : null;
+      syncEffectiveTheme();
+    }
+
+    function applySettings(s) {
+      if (!s || typeof s !== 'object') return;
+      currentSettings = s;
+      const root = document.documentElement;
+      const titleSize = Number(s.titleFontSize) || 12.5;
+      const detailSize = Number(s.detailFontSize) || 11;
+      const titleLh = Math.round(titleSize * 1.48);
+      const detailLh = Math.round(detailSize * 1.45);
+
+      root.style.setProperty('--tb-title-size', `${titleSize}px`);
+      root.style.setProperty('--tb-title-line-height', `${titleLh}px`);
+      root.style.setProperty('--tb-title-weight', String(Number(s.fontWeight) || 600));
+      root.style.setProperty('--tb-detail-size', `${detailSize}px`);
+      root.style.setProperty('--tb-detail-line-height', `${detailLh}px`);
+
+      const alignMap = { left: 'flex-start', center: 'center', right: 'flex-end' };
+      const textAlign = alignMap[s.textAlign] ? s.textAlign : 'center';
+      root.style.setProperty('--tb-text-align', textAlign);
+      root.style.setProperty('--tb-align-items', alignMap[textAlign]);
+
+      if (s.titleColor) {
+        root.style.setProperty('--tb-title-color', s.titleColor);
+      } else {
+        root.style.removeProperty('--tb-title-color');
+      }
+      if (s.detailColor) {
+        root.style.setProperty('--tb-detail-color', s.detailColor);
+      } else {
+        root.style.removeProperty('--tb-detail-color');
+      }
+
+      if (s.badgeColorWorking) root.style.setProperty('--tb-badge-working', s.badgeColorWorking);
+      if (s.badgeColorCompleted) root.style.setProperty('--tb-badge-completed', s.badgeColorCompleted);
+      if (s.badgeColorWaiting) root.style.setProperty('--tb-badge-waiting', s.badgeColorWaiting);
+      if (s.badgeColorError) root.style.setProperty('--tb-badge-error', s.badgeColorError);
+
+      const opacity = Number(s.opacity);
+      root.style.setProperty('--tb-opacity', Number.isFinite(opacity) ? String(opacity) : '1');
+
+      line2.style.display = s.showDetail === false ? 'none' : '';
+      syncEffectiveTheme();
     }
 
     function applyStatus(data) {
@@ -199,6 +269,7 @@
 
     if (window.taskbarAPI) {
       window.taskbarAPI.onTheme(applyTheme);
+      window.taskbarAPI.onSettings(applySettings);
       window.taskbarAPI.onStatus(applyStatus);
     }
   </script>

@@ -20,8 +20,14 @@ const {
   parseRegThemeOutput,
   computeWindowBounds,
   formatHwnd,
-  appendLogWithRotation
+  appendLogWithRotation,
+  DEFAULT_SETTINGS,
+  normalizeSettings,
+  loadSettings,
+  saveSettings
 } = require('../desktop/helpers.cjs');
+const { isEligibleTarget, readDevToolsPort } = require('../desktop/cdp-client.cjs');
+const { readPluginVersion } = require('../desktop/settings-bridge.cjs');
 
 describe('desktop helpers & IPC', () => {
   it('selects main root Antigravity.exe process via process tree when CommandLine is null (elevated)', () => {
@@ -232,5 +238,100 @@ describe('desktop helpers & IPC', () => {
       { pipePath: nonexistentPipe, pipeTimeoutMs: 50 }
     );
     assert.deepEqual(res, { status: 'skipped-stop', pid: null });
+  });
+
+  it('normalizes, saves, loads custom appearance settings and applies offsetY to bounds', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-tb-settings-'));
+    try {
+      const saved = saveSettings(
+        {
+          align: 'right',
+          offsetX: -40,
+          offsetY: -6,
+          width: 480,
+          textAlign: 'left',
+          titleFontSize: 15,
+          detailFontSize: 12,
+          fontWeight: 700,
+          showDetail: false,
+          themeMode: 'dark',
+          titleColor: '#abc',
+          detailColor: 'invalid-color',
+          badgeColorWorking: '#112233',
+          opacity: 0.85
+        },
+        tmpDir
+      );
+
+      assert.equal(saved.align, 'right');
+      assert.equal(saved.offsetX, -40);
+      assert.equal(saved.offsetY, -6);
+      assert.equal(saved.width, 480);
+      assert.equal(saved.textAlign, 'left');
+      assert.equal(saved.titleFontSize, 15);
+      assert.equal(saved.detailFontSize, 12);
+      assert.equal(saved.fontWeight, 700);
+      assert.equal(saved.showDetail, false);
+      assert.equal(saved.themeMode, 'dark');
+      assert.equal(saved.titleColor, '#aabbcc');
+      assert.equal(saved.detailColor, '');
+      assert.equal(saved.badgeColorWorking, '#112233');
+      assert.equal(saved.opacity, 0.85);
+
+      const loaded = loadSettings(tmpDir, {});
+      assert.deepEqual(loaded, saved);
+
+      const boundsDefault = computeWindowBounds(
+        { bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1032 } },
+        { ...DEFAULT_SETTINGS }
+      );
+      const boundsShifted = computeWindowBounds(
+        { bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1032 } },
+        { ...DEFAULT_SETTINGS, offsetY: -6 }
+      );
+      assert.equal(boundsShifted.y, boundsDefault.y - 6);
+
+      const clamped = normalizeSettings({ titleFontSize: 99, opacity: 0.01, fontWeight: 999 });
+      assert.equal(clamped.titleFontSize, 24);
+      assert.equal(clamped.opacity, 0.2);
+      assert.equal(clamped.fontWeight, DEFAULT_SETTINGS.fontWeight);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('filters CDP targets, reads DevToolsActivePort, and parses inject script cleanly', () => {
+    assert.equal(
+      isEligibleTarget({
+        type: 'page',
+        url: 'vscode-file://vscode-app/c:/app/workbench.html',
+        title: 'Antigravity',
+        webSocketDebuggerUrl: 'ws://127.0.0.1:50653/devtools/page/1'
+      }),
+      true
+    );
+    assert.equal(
+      isEligibleTarget({
+        type: 'page',
+        url: 'devtools://devtools/bundled/inspector.html',
+        title: 'DevTools',
+        webSocketDebuggerUrl: 'ws://127.0.0.1:50653/devtools/page/2'
+      }),
+      false
+    );
+
+    const tmpPortFile = path.join(os.tmpdir(), `ag-port-${process.pid}-${Date.now()}`);
+    try {
+      fs.writeFileSync(tmpPortFile, '50653\n/devtools/browser/abc\n', 'utf-8');
+      assert.equal(readDevToolsPort(tmpPortFile, {}), 50653);
+    } finally {
+      fs.rmSync(tmpPortFile, { force: true });
+    }
+
+    const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf-8'));
+    assert.equal(readPluginVersion(), pkg.version);
+
+    const injectSrc = fs.readFileSync(path.resolve('desktop/settings-ui-inject.js'), 'utf-8');
+    assert.doesNotThrow(() => new Function(injectSrc));
   });
 });
